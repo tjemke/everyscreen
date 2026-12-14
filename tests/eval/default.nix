@@ -47,6 +47,7 @@
   all = {
     programs.everyscreen = lib.genAttrs ["plasma" "gnome" "niri" "hyprland"] (_: {enable = true;});
   };
+
   fixture = [../vm/layout.nix all];
   failed = c: map (a: a.message) (builtins.filter (a: !a.assertion) c.assertions);
 
@@ -120,6 +121,20 @@
     "a setup with no primary fails" = {
       config = hm (fixture ++ [{programs.everyscreen.outputs.center.primary = lib.mkForce false;}]);
       assertions = ["setup [left center] needs exactly one primary" "setup [left center tv] needs exactly one primary"];
+    };
+    "vmTest on linuxPackages_latest passes" = {
+      config = hm (fixture ++ [{programs.everyscreen.vmTest.enable = true;}]);
+      assertions = [];
+    };
+    "vmTest without a kernel of at least 6.19 fails" = {
+      config = hm (fixture
+        ++ [
+          {
+            programs.everyscreen.vmTest.enable = true;
+            _module.args.pkgs = lib.mkForce (pkgs.extend (_: prev: {linuxPackages_latest = prev.linuxKernel.packages.linux_6_18;}));
+          }
+        ]);
+      assertions = ["needs a kernel of at least 6.19"];
     };
     "an output without gnome strings warns and drops its setups" = {
       config = hm (fixture ++ [{programs.everyscreen.outputs.tv.gnome = lib.mkForce null;}]);

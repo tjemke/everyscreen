@@ -11,7 +11,10 @@ when you bump a compositor; don't rely on memory, either yours or a model's.
 
 Versions it was verified against: KWin 6.6.6, Mutter / gnome-shell 50.5, niri
 26.04, Hyprland 0.55.4, Home Manager release-26.05 (`24f21905`), nixpkgs
-nixos-26.05 (`7dcdd873`), and Linux 7.3.1 for the test.
+nixos-26.05 (`7dcdd873`), and Linux 7.3.1 for the test. The VM test also
+passes on nixos-26.11 (`ff8c1669`) with Home Manager release-26.11
+(`3be7d9ff`): KWin 6.8.4, Mutter 51.1, niri 26.04, Hyprland 0.57.2 and
+Linux 7.3.8. Facts tagged [src] were read at the first set of versions only.
 
 ## Why the project exists
 
@@ -117,11 +120,11 @@ writes, check that the minimum still holds, and raise it in `sessions` in
   2 = 180, 3 = 270, and 4–7 are the flipped variants. [src+vm]
 - HDR is set with `cm = "hdr"`, `bitdepth = 10` and `max_luminance`. On vkms,
   Hyprland reports that the output doesn't support HDR. [vm]
-- **Known failure:** on vkms, Hyprland never brings an output back after it is
-  unplugged and replugged. The kernel shows the output connected again, and
-  KWin, Mutter and niri all take it back. The cause is not confirmed and real
-  hardware is untested; the test lists it in `KNOWN` in `tests/vm/lib.py`.
-  [vm]
+- **Known failure:** on vkms, Hyprland (0.55.4 and 0.57.2) never brings an
+  output back after it is unplugged and replugged. The kernel shows the
+  output connected again, and KWin, Mutter and niri all take it back. The
+  cause is not confirmed and real hardware is untested; the test lists it in
+  `KNOWN` in `tests/vm/lib.py`. [vm]
 
 ### Shared across all four
 
@@ -168,7 +171,8 @@ standalone Home Manager:
   change is intended, update the copies as the file's header says.
 - It checks what the assertions and warnings report for a set of
   configurations: the minimum versions, `null`, sessions turned off, the
-  primary rule, and outputs without `gnome` strings.
+  primary rule, outputs without `gnome` strings, and `vmTest` without a
+  kernel of at least 6.19.
 - It calls `evalModules` the way Home Manager's `modules/default.nix` does,
   but skips the step that throws on a failed assertion.
 
@@ -186,6 +190,42 @@ How it works, and why each piece is there:
   - A call to `drm_edid_override_connector_update()` in `get_modes`. The DRM
     probe helper only falls back to `drm.edid_firmware` when `get_modes`
     returns 0 modes, and vkms always returns its built-in list. [src+vm]
+  - It is loaded with `insmod` from its own store path, not through
+    `boot.extraModulePackages`. NixOS merges that list into one module tree
+    named after the kernel (`linux-<version>-modules`,
+    `nixos/modules/system/boot/kernel.nix:293-295`), and the merge has its
+    own rules for external modules: nixpkgs 26.11 added a `<module>.ko.cer`
+    for each (`kmod/aggregator.nix`), which a plain `.ko` lacks. Users then
+    saw the failure as their kernel's, not everyscreen's. [src+vm: the full
+    test passes on nixpkgs 26.05 and 26.11]
+  - **Its minimum kernel is 6.19,** checked in the mainline sources of
+    6.12 to 7.3. `vkms_configfs.c` first appears in 6.19, and from then
+    on every source file the build lists, the three lines it patches, the
+    configfs entries the test writes (the connector `status` file hotplugs
+    while the device runs), `create_default_dev` and
+    `drm_edid_override_connector_update()` are all there. 6.18, the LTS
+    that is nixpkgs 26.11's default, has no vkms configfs. [src; built
+    against mainline 7.3.1 and 7.3.8 and zen 7.2.14 and 7.3.8, the VM test not
+    run on a 6.19–7.2 kernel]
+  - The kernel's config is not known at eval time beyond what nixpkgs sets
+    explicitly (`DRM_VKMS` evaluates to `null` even for nixpkgs' own
+    kernels), so the build checks `.config` and names every option that is
+    wrong. Each would otherwise fail later, in the VM or in a derivation that
+    doesn't name everyscreen. nixpkgs' `latest` and `zen` kernels on 26.05
+    and 26.11 pass all of them. [src+build]
+    - `DRM_VKMS=m`, not `y`: a built-in vkms can't be blacklisted, takes the
+      configfs name `vkms` that vkmsdesk registers, and becomes `card0`.
+    - `CONFIGFS_FS`, and `DRM_LOAD_EDID_FIRMWARE=y`, without which
+      `drm.edid_firmware` is ignored.
+    - Not `MODULE_SIG_FORCE` or a forced lockdown: vkmsdesk is loaded
+      unsigned. nixpkgs 26.11 sets `MODULE_SIG=y` but forces neither, and no
+      NixOS module adds `module.sig_enforce` or `lockdown=`.
+    - The virtio and 9p drivers the test VM's initrd loads
+      (`nixos/modules/profiles/qemu-guest.nix`). Its build may still fail
+      first, since Nix builds it alongside vkmsdesk.
+  - Only the test needs any of this. The module itself writes four config
+    files and asks nothing of the kernel beyond the usual DRM connector
+    names.
 - **Hotplug** is done through configfs: `echo 2 > …/connector2/status`
   unplugs the TV and `echo 1` plugs it back. [vm]
 - **The EDIDs** come from `tests/vm/edid.py`, and pass `edid-decode`'s
@@ -236,19 +276,24 @@ How it works, and why each piece is there:
   "/../nixos"`), only its enabled sessions, and any `<session>.package` that
   differs from nixpkgs' own. KWin and Mutter go in through an overlay, because
   NixOS has no package option for them. The layout is always the test's.
-  vkms needs a kernel with its configfs, so the configuration's
-  `linuxPackages_latest` has to be recent. "At eval time" would mean import
+  The VM boots the configuration's `linuxPackages_latest`, and an assertion
+  fails when that is older than 6.19. "At eval time" would mean import
   from derivation: evaluation would block on an hour-long build, and some
   setups forbid it. A build dependency fails the build before anything is
   activated, which is what matters. [vm: evaluated]
 - **HDR is untestable here:** vkms exposes no HDR properties. [vm]
+- **Derivations the test adds are named `everyscreen-…`**
+  (`everyscreen-vkmsdesk`, `everyscreen-niri-sw`, `everyscreen-test-edids`),
+  so when the test breaks inside a user's system build, the root error names
+  everyscreen. Derivations from nixpkgs keep their own names.
 - `skipLint = true`: the test-script linter rejects an import that the
   section files use. [vm]
 
-Results at the versions above: Plasma, GNOME and niri pass every check;
-Hyprland passes everything except the known replug failure (105 passed, 1
-known failure). Before the stricter controls, Hyprland's control "passed"
-with only two outputs up, because the TV never came back after the replug.
+Results at both sets of versions above: Plasma, GNOME and niri pass every
+check; Hyprland passes everything except the known replug failure (105
+passed, 1 known failure). Before the stricter controls, Hyprland's control
+"passed" with only two outputs up, because the TV never came back after the
+replug.
 
 ## Pitfalls hit while building it
 

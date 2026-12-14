@@ -43,8 +43,22 @@
         })
     else pkgs;
 
-  kernelPackages = testPkgs.linuxPackages_latest;
-  vkms = kernelPackages.callPackage ./vkms.nix {};
+  # The oldest kernel whose vkms has everything the test uses: configfs
+  # (vkms_configfs.c, first in 6.19) with a connector `status` file that
+  # hotplugs, the source files ./vkms.nix lists, and the lines it patches.
+  # Checked in the mainline sources of 6.19 to 7.3.
+  minKernel = "6.19";
+  newEnough = kp: kp != null && lib.versionAtLeast kp.kernel.version minKernel;
+  latest = testPkgs.linuxPackages_latest;
+  # null, or why no kernel will do. The module asserts on it.
+  kernelProblem =
+    if newEnough latest
+    then null
+    else "the VM test needs a kernel of at least ${minKernel} for vkms's configfs, but this nixpkgs's linuxPackages_latest is ${latest.kernel.version}.";
+  kernelPackages =
+    if kernelProblem == null
+    then latest
+    else throw "everyscreen: ${kernelProblem}";
   edids = testPkgs.runCommand "everyscreen-test-edids" {nativeBuildInputs = [testPkgs.python3];} ''
     python3 -I ${./edid.py} $out/lib/firmware/edid
   '';
@@ -71,7 +85,13 @@ in
   testPkgs.testers.runNixOSTest {
     name = "everyscreen";
     globalTimeout = 4 * 3600;
-    nodes.machine = {
+    passthru.everyscreen = {inherit kernelProblem;};
+    nodes.machine = {config, ...}: let
+      # Built against the kernel the node boots: kernelPackages as the node's
+      # own boot.kernelPackages `apply` (nixos/modules/system/boot/kernel.nix)
+      # overrides it once more.
+      vkms = config.boot.kernelPackages.callPackage ./vkms.nix {};
+    in {
       imports = [homeManagerModule];
 
       virtualisation = {
@@ -84,11 +104,8 @@ in
       };
 
       boot.kernelPackages = kernelPackages;
-      boot.extraModulePackages = [vkms];
+      # vkmsdesk is not in boot.extraModulePackages; see ./vkms.nix.
       boot.blacklistedKernelModules = ["vkms" "bochs" "virtio_gpu" "simpledrm"];
-      boot.extraModprobeConfig = ''
-        options vkmsdesk create_default_dev=0 connector_types=10,10,11
-      '';
       boot.kernelParams = [
         "drm.edid_firmware=DP-1:edid/center.bin,DP-2:edid/left.bin,HDMI-A-1:edid/tv.bin"
       ];
@@ -103,8 +120,12 @@ in
           Type = "oneshot";
           RemainAfterExit = true;
         };
+        # insmod loads no dependencies, so modprobe those first.
         script = ''
-          modprobe vkmsdesk
+          ko=${vkms}/lib/modules/${config.boot.kernelPackages.kernel.modDirVersion}/extra/vkmsdesk.ko
+          deps=$(modinfo -F depends "$ko" | tr , ' ')
+          [ -z "$deps" ] || modprobe -a $deps
+          insmod "$ko" create_default_dev=0 connector_types=10,10,11
           ${vkmsSetup}
         '';
       };
@@ -154,6 +175,7 @@ in
       "SESSIONS = ${builtins.toJSON order}"
       (builtins.readFile ./sections.py)
       ''
+        print(f"kernel: {machine.succeed('uname -r').strip()}")
         machine.wait_for_unit("vkms.service")
         machine.wait_for_unit("home-manager-alice.service")
         for c in ["DP-1", "DP-2", "HDMI-A-1"]:

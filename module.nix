@@ -455,6 +455,12 @@ in {
           assertion = !cfg.vmTest.enable || enabledSessions != [];
           message = "programs.everyscreen.vmTest is on, but no session is enabled to test.";
         }
+        {
+          # Only on Linux: elsewhere the assertion above says why, and this
+          # one could fail to evaluate.
+          assertion = !cfg.vmTest.enable || !pkgs.stdenv.hostPlatform.isLinux || vmTest.everyscreen.kernelProblem == null;
+          message = "programs.everyscreen.vmTest: ${toString vmTest.everyscreen.kernelProblem}";
+        }
       ];
 
     home.checks = lib.mkIf cfg.vmTest.enable [vmTest];

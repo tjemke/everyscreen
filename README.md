@@ -145,10 +145,10 @@ QEMU emulates the CPU: about 5½ minutes on a fast desktop CPU, and close to an
 hour on a slower machine. Compiling the patched niri the test uses adds a few
 minutes the first time.
 
-One known failure is tolerated: Hyprland 0.55 on vkms never brings the TV back
-after a replug. The kernel shows it connected again and the other three
-sessions take it back, so it looks like Hyprland's hotplug handling on vkms,
-but that is not confirmed on real hardware.
+One known failure is tolerated: Hyprland 0.55 and 0.57 on vkms never bring
+the TV back after a replug. The kernel shows it connected again and the other
+three sessions take it back, so it looks like Hyprland's hotplug handling on
+vkms, but that is not confirmed on real hardware.
 
 ### From your own configuration
 
@@ -164,5 +164,7 @@ out the test's monitors, not yours: it shows that everyscreen works with the
 versions you run.
 
 It needs a Linux builder with KVM (the `kvm` and `nixos-test` system features)
-and Nix's sandbox. Your `linuxPackages_latest` has to be recent enough for
-vkms's configfs. The result is cached until something it uses changes.
+and Nix's sandbox. The VM boots your nixpkgs' `linuxPackages_latest`, which
+has to be at least 6.19, the first with the vkms features the test uses;
+everyscreen itself needs none of this from your kernel. The result is cached
+until something it uses changes.
