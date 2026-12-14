@@ -48,6 +48,44 @@
     programs.everyscreen = lib.genAttrs ["plasma" "gnome" "niri" "hyprland"] (_: {enable = true;});
   };
 
+  # Home Manager as a NixOS module, as most users run it: the module gets
+  # osConfig, and vmTest the system's kernel. Returns the whole system.
+  nixos = module:
+    (import (pkgs.path + "/nixos/lib/eval-config.nix") {
+      inherit pkgs;
+      inherit (pkgs.stdenv.hostPlatform) system;
+      modules = [
+        "${home-manager}/nixos"
+        {
+          fileSystems."/" = {
+            device = "/dev/vda";
+            fsType = "ext4";
+          };
+          boot.loader.grub.enable = false;
+          system.stateVersion = "26.05";
+          programs.niri.enable = true;
+          users.users.alice.isNormalUser = true;
+          home-manager.useGlobalPkgs = true;
+          home-manager.users.alice = {
+            imports = [everyscreen ../vm/layout.nix];
+            home.stateVersion = "26.05";
+            programs.everyscreen.vmTest.enable = true;
+          };
+        }
+        module
+      ];
+    }).config;
+  # A kernel's derivation path, without its string context: in a failure
+  # message, the context would make this check build the kernel.
+  drv = kp: builtins.unsafeDiscardStringContext kp.kernel.drvPath;
+  # The kernel derivation the VM test boots.
+  vmKernel = c: drv (builtins.head c.home.checks).nodes.machine.boot.kernelPackages;
+  seeded = nixos ({pkgs, ...}: {
+    boot.kernelPackages = pkgs.linuxPackages_latest;
+    boot.kernel.randstructSeed = "everyscreen";
+  });
+  # nixpkgs 26.05's default kernel, 6.18, is too old for the test.
+  oldSeeded = nixos {boot.kernel.randstructSeed = "everyscreen";};
   fixture = [../vm/layout.nix all];
   failed = c: map (a: a.message) (builtins.filter (a: !a.assertion) c.assertions);
 
@@ -135,6 +173,22 @@
           }
         ]);
       assertions = ["needs a kernel of at least 6.19"];
+    };
+    # The node's boot.kernelPackages `apply` used to reset the system's seed,
+    # so the test built the system's kernel a second time.
+    "vmTest boots the system's kernel, seed and all" = {
+      config = seeded.home-manager.users.alice;
+      assertions = [];
+      check = c:
+        lib.optional (vmKernel c != drv seeded.boot.kernelPackages)
+        "the VM boots ${vmKernel c}, the system ${drv seeded.boot.kernelPackages}";
+    };
+    "vmTest falls back to linuxPackages_latest, without the system's seed" = {
+      config = oldSeeded.home-manager.users.alice;
+      assertions = [];
+      check = c:
+        lib.optional (vmKernel c != drv pkgs.linuxPackages_latest)
+        "the VM boots ${vmKernel c}, not linuxPackages_latest's ${drv pkgs.linuxPackages_latest}";
     };
     "an output without gnome strings warns and drops its setups" = {
       config = hm (fixture ++ [{programs.everyscreen.outputs.tv.gnome = lib.mkForce null;}]);

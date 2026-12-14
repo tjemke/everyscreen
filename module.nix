@@ -22,7 +22,8 @@
 # `sessions` below.
 #
 # `vmTest.enable` makes building the configuration run everyscreen's VM test
-# (./tests/vm), against the sessions and compositor packages it uses.
+# (./tests/vm), against the sessions and compositor packages it uses, on the
+# system's kernel when that is at least 6.19.
 #
 # Things the formats force on the data, checked against KWin 6.6, Mutter 50,
 # niri 26.04 and Hyprland 0.55 sources:
@@ -400,6 +401,8 @@
     sessions = enabledSessions;
     packages = lib.filterAttrs (s: p: p != null && p != testDefaults.${s}) (lib.genAttrs enabledSessions (s: cfg.${s}.package));
     inherit (config.home) stateVersion;
+    bootKernelPackages = osConfig.boot.kernelPackages or null;
+    bootRandstructSeed = osConfig.boot.kernel.randstructSeed or "";
   };
 in {
   options.programs.everyscreen =

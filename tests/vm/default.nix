@@ -27,6 +27,11 @@
   packages ? {},
   # Must be a release the Home Manager above knows.
   stateVersion ? "26.05",
+  # The kernel the user's system boots, if any, and its randstruct seed. The
+  # test runs on it when it is new enough, and on linuxPackages_latest
+  # otherwise.
+  bootKernelPackages ? null,
+  bootRandstructSeed ? "",
 }: let
   inherit (pkgs) lib;
   on = s: builtins.elem s sessions;
@@ -49,16 +54,23 @@
   # Checked in the mainline sources of 6.19 to 7.3.
   minKernel = "6.19";
   newEnough = kp: kp != null && lib.versionAtLeast kp.kernel.version minKernel;
+  useBoot = newEnough bootKernelPackages;
   latest = testPkgs.linuxPackages_latest;
   # null, or why no kernel will do. The module asserts on it.
   kernelProblem =
-    if newEnough latest
+    if useBoot || newEnough latest
     then null
-    else "the VM test needs a kernel of at least ${minKernel} for vkms's configfs, but this nixpkgs's linuxPackages_latest is ${latest.kernel.version}.";
+    else "the VM test needs a kernel of at least ${minKernel} for vkms's configfs, but ${lib.optionalString (bootKernelPackages != null) "the system's is ${bootKernelPackages.kernel.version} and "}this nixpkgs's linuxPackages_latest is ${latest.kernel.version}.";
   kernelPackages =
-    if kernelProblem == null
+    if useBoot
+    then bootKernelPackages
+    else if kernelProblem == null
     then latest
     else throw "everyscreen: ${kernelProblem}";
+  kernelSource =
+    if useBoot
+    then "the system's"
+    else "linuxPackages_latest";
   edids = testPkgs.runCommand "everyscreen-test-edids" {nativeBuildInputs = [testPkgs.python3];} ''
     python3 -I ${./edid.py} $out/lib/firmware/edid
   '';
@@ -104,6 +116,11 @@ in
       };
 
       boot.kernelPackages = kernelPackages;
+      # That `apply` also sets the randstruct seed, to the node's. With the
+      # system's kernel, the system's seed keeps its derivation, so the test
+      # doesn't build the same kernel again under another seed. With
+      # linuxPackages_latest the default keeps the cached one.
+      boot.kernel.randstructSeed = lib.mkIf useBoot bootRandstructSeed;
       # vkmsdesk is not in boot.extraModulePackages; see ./vkms.nix.
       boot.blacklistedKernelModules = ["vkms" "bochs" "virtio_gpu" "simpledrm"];
       boot.kernelParams = [
@@ -175,7 +192,7 @@ in
       "SESSIONS = ${builtins.toJSON order}"
       (builtins.readFile ./sections.py)
       ''
-        print(f"kernel: {machine.succeed('uname -r').strip()}")
+        print(f"kernel: {machine.succeed('uname -r').strip()} (${kernelSource})")
         machine.wait_for_unit("vkms.service")
         machine.wait_for_unit("home-manager-alice.service")
         for c in ["DP-1", "DP-2", "HDMI-A-1"]:

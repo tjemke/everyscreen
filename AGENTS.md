@@ -164,7 +164,7 @@ writes, check that the minimum still holds, and raise it in `sessions` in
 ## The quick checks (`nix build .#checks.x86_64-linux.eval -L`)
 
 These need no VM and take seconds. `tests/eval` evaluates the module with
-standalone Home Manager:
+standalone Home Manager, and a few cases as a NixOS module:
 
 - It compares the four generated files with the copies in
   `tests/eval/golden`. A change to the output shows up as a diff; when the
@@ -173,6 +173,9 @@ standalone Home Manager:
   configurations: the minimum versions, `null`, sessions turned off, the
   primary rule, outputs without `gnome` strings, and `vmTest` without a
   kernel of at least 6.19.
+- Evaluated as a NixOS system, it checks which kernel derivation the VM
+  test boots: the system's own, seed and all, or `linuxPackages_latest`
+  when the system's is too old.
 - It calls `evalModules` the way Home Manager's `modules/default.nix` does,
   but skips the step that throws on a failed assertion.
 
@@ -276,11 +279,26 @@ How it works, and why each piece is there:
   "/../nixos"`), only its enabled sessions, and any `<session>.package` that
   differs from nixpkgs' own. KWin and Mutter go in through an overlay, because
   NixOS has no package option for them. The layout is always the test's.
-  The VM boots the configuration's `linuxPackages_latest`, and an assertion
-  fails when that is older than 6.19. "At eval time" would mean import
+  The VM boots the system's own kernel (`osConfig.boot.kernelPackages`) when
+  it is at least 6.19, and `linuxPackages_latest` otherwise or standalone;
+  the test log prints which. An assertion fails when neither is new enough.
+  So far only `linuxPackages_latest` has booted in a full run; the system's
+  kernel has been evaluated, not run.
+  "At eval time" would mean import
   from derivation: evaluation would block on an hour-long build, and some
   setups forbid it. A build dependency fails the build before anything is
   activated, which is what matters. [vm: evaluated]
+- **The system's kernel needs its randstruct seed.** `boot.kernelPackages`
+  is already the system's kernel after NixOS's `apply`
+  (`nixos/modules/system/boot/kernel.nix:63-73`), and the test node applies
+  it again with its own `boot.kernel.randstructSeed`. Patches and features
+  survive that; the seed doesn't, and it is part of the kernel's and its
+  configfile's derivations. So the node takes the system's seed, or the test
+  would build the system's kernel again. Only with the system's kernel:
+  set on `linuxPackages_latest`, the seed would cost the cached build.
+  nixpkgs' kernels have `RANDSTRUCT_NONE=y`, so a mismatch costs a rebuild,
+  not a crash. vkmsdesk is built from the node's `boot.kernelPackages`, the
+  kernel it boots. [src; evaluated in tests/eval]
 - **HDR is untestable here:** vkms exposes no HDR properties. [vm]
 - **Derivations the test adds are named `everyscreen-…`**
   (`everyscreen-vkmsdesk`, `everyscreen-niri-sw`, `everyscreen-test-edids`),

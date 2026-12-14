@@ -164,7 +164,11 @@ out the test's monitors, not yours: it shows that everyscreen works with the
 versions you run.
 
 It needs a Linux builder with KVM (the `kvm` and `nixos-test` system features)
-and Nix's sandbox. The VM boots your nixpkgs' `linuxPackages_latest`, which
-has to be at least 6.19, the first with the vkms features the test uses;
-everyscreen itself needs none of this from your kernel. The result is cached
-until something it uses changes.
+and Nix's sandbox. The VM boots your system's kernel if it is at least 6.19,
+the first with the vkms features the test uses, and otherwise your nixpkgs'
+`linuxPackages_latest`; the test log says which. everyscreen itself needs
+none of this from your kernel. Your kernel is already built for your system,
+and `linuxPackages_latest` comes from the binary cache, so the test builds no
+kernel, unless an overlay changes `linuxPackages_latest` and your system's
+kernel is older than 6.19. The result is cached until something it uses
+changes.
