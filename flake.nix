@@ -41,5 +41,8 @@
     };
 
     formatter.${system} = pkgs.alejandra;
+
+    # `nix develop -c just test` runs every check; see ./justfile.
+    devShells.${system}.default = pkgs.mkShell {packages = [pkgs.just pkgs.alejandra];};
   };
 }

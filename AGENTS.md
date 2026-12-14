@@ -182,6 +182,17 @@ standalone Home Manager, and a few cases as a NixOS module:
 The flake ref has to see `tests/eval`. On a checkout where it isn't tracked
 yet, use `path:.` instead of `.`.
 
+`just test` (`nix develop -c just test` without `just` installed) runs these
+and the VM test, each on flake.lock's nixpkgs and on the newest release
+(`newest` in `justfile`, which follows that release's branch and prints the
+revisions it resolved). `just eval` and
+`just vm` take a release, or `lock`. The VM recipes stop early without Nix's
+sandbox; the test itself would refuse only after everything is built. The
+recipes build without `-L` and print only the results from each check's log,
+from the VM test's summary where it got that far: how many passed, and every
+other result with its detail. `nix log` with the same arguments shows the
+rest, and a failed dependency's log ends up above, from nix itself.
+
 ## The VM test (`nix build .#checks.x86_64-linux.vm -L`)
 
 How it works, and why each piece is there:
@@ -326,6 +337,11 @@ replug.
 ## Conventions
 
 - `alejandra` formats the Nix code.
+- Tests follow disko's practice (its `CONTRIBUTING.md` and
+  `docs/testing.md`): a fix comes with a check that fails without it, and
+  checks exercise the real path, the generated files, the evaluated system,
+  the VM, rather than helpers fed fake inputs. A plain grep or a one-line
+  choice needs no test of its own.
 - Comments explain *why*: the upstream behaviour or the format constraint the
   code works around. Point to source files and lines where possible, as
   above.

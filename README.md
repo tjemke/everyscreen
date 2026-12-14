@@ -130,6 +130,10 @@ nix build .#checks.x86_64-linux.eval -L   # seconds, no VM
 nix build .#checks.x86_64-linux.vm -L     # the VM test
 ```
 
+`just test` runs both, on the nixpkgs in `flake.lock` and on the newest NixOS
+release; `just eval 26.11` or `just vm 26.11` runs one. `nix develop` provides
+`just`.
+
 The first compares the four generated files with
 [`tests/eval/golden`](tests/eval/golden), and checks what the assertions and
 warnings report for a set of configurations.
