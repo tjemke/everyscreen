@@ -186,7 +186,6 @@ in
       };
     };
 
-    skipLint = true;
     testScript = lib.concatStringsSep "\n" [
       (builtins.readFile ./lib.py)
       "SESSIONS = ${builtins.toJSON order}"

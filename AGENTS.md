@@ -315,8 +315,12 @@ How it works, and why each piece is there:
   (`everyscreen-vkmsdesk`, `everyscreen-niri-sw`, `everyscreen-test-edids`),
   so when the test breaks inside a user's system build, the root error names
   everyscreen. Derivations from nixpkgs keep their own names.
-- `skipLint = true`: the test-script linter rejects an import that the
-  section files use. [vm]
+- **The test script is linted:** the driver build runs
+  `ruff check --select F` over it (`nixos/lib/testing/driver.nix`), so an
+  undefined name or an unused import in `lib.py` or `sections.py` fails
+  before any VM boots. An earlier `skipLint = true` claimed the linter
+  rejected an import; neither the first version of the script nor the
+  current one shows that with the ruff of nixpkgs 26.05 or 26.11. [src]
 
 Results at both sets of versions above: Plasma, GNOME and niri pass every
 check; Hyprland passes everything except the known replug failure (105
